@@ -1,0 +1,289 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[spanish,es-noshorthands,es-tabla,es-nodecimaldot]{babel}
+\addto\captionsspanish{\renewcommand{\abstractname}{Abstract}}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em T\kern-.1667em\TeX}}
+\graphicspath{{../figuras/}}
+\setlength{\emergencystretch}{2em}
+
+\begin{document}
+
+\title{Predicting Hotel Booking Cancellations at Booking Time: Overfitting, Temporal Validation and Model Maintenance}
+
+\author{\IEEEauthorblockN{Laura Luaces}
+\IEEEauthorblockA{\textit{Universidad de Costa Rica}\\
+San José, Costa Rica}
+\and
+\IEEEauthorblockN{Alvaro Salto}
+\IEEEauthorblockA{\textit{Universidad de Costa Rica}\\
+San José, Costa Rica}
+}
+
+\maketitle
+
+\begin{abstract}
+Hotel booking cancellations make revenue management and overbooking decisions harder. We predict, at booking time, whether a reservation will be cancelled, using the public Hotel Booking Demand dataset (119,390 bookings from two Portuguese hotels, 2015--2017) and the CRISP-ML(Q) process model. Once leaking variables and 31,994 exact duplicates were removed, 86,638 bookings remained. We compared logistic regression, random forest and histogram-based gradient boosting. The random forest chosen by random cross-validation scored an area under the receiver operating characteristic (ROC) curve (AUC) of 0.908 on a random test split. Trained on arrivals up to 2016 and tested on 2017, it fell to 0.825, and its training AUC of 0.996 pointed to heavy overfitting. When models were selected with temporal validation instead, the best option was a soft-voting ensemble of a regularized logistic regression and a regularized random forest. On 2017 arrivals it reached an AUC of 0.851 (95\% confidence interval 0.846--0.855) and a sensitivity of 0.623, compared with 0.825 and 0.495 for the original model. The cancellation rate rose over time, so a fixed threshold underestimated risk. In a simulation, retraining the model and recalibrating its threshold every month raised mean monthly sensitivity from 0.618 to 0.724 and cut the error in the expected number of cancellations from 15.2\% to 7.0\%. On this problem, temporal validation and model maintenance mattered more than model complexity.
+\end{abstract}
+
+\begin{IEEEkeywords}
+hotel booking cancellation, machine learning, data leakage, temporal validation, overfitting, ensemble learning, concept drift, model monitoring
+\end{IEEEkeywords}
+
+\section{Introducción}
+
+Una noche de hotel que no se vende está perdida para siempre. Por eso las cancelaciones preocupan tanto en la gestión de ingresos (\textit{revenue management}). Si un cliente cancela con semanas de margen, la habitación todavía puede revenderse. Si cancela la víspera, o directamente no se presenta, el hotel se queda con ella vacía. La respuesta habitual es la sobreventa (\textit{overbooking}), y para sobrevender sin dejar a nadie en la calle hay que saber estimar cuántas reservas se van a caer (Antonio \textit{et al.}, 2017a).
+
+Antonio \textit{et al.} (2017a) mostraron que las cancelaciones se pueden predecir con los datos del sistema de gestión hotelera (\textit{Property Management System}, PMS), con exactitudes por encima del 90\,\%. Dos años más tarde publicaron el conjunto \textit{Hotel Booking Demand} (Antonio \textit{et al.}, 2019a), que hoy es el banco de pruebas habitual del problema. Putro \textit{et al.} (2021), por ejemplo, lo usaron para comparar una red neuronal profunda (86.57\,\% de exactitud) con una regresión logística (79.66\,\%).
+
+Trabajar con este conjunto tiene trampas. Una de sus columnas revela cómo terminó la reserva, una cuarta parte de las filas está repetida y la proporción de cancelaciones cambia entre 2015 y 2017. Con una partición aleatoria, las dos primeras inflan las métricas por fuga de información (Kaufman \textit{et al.}, 2012). La tercera, conocida como deriva de concepto (\textit{concept drift}), es decir, el cambio de la distribución de los datos con el tiempo (Gama \textit{et al.}, 2014), queda oculta.
+
+Nuestro objetivo es predecir, en el momento en que se hace una reserva, si acabará cancelada. Para ello seguimos el proceso estándar intersectorial para aplicaciones de aprendizaje automático con aseguramiento de calidad, CRISP-ML(Q) por sus siglas en inglés (Studer \textit{et al.}, 2021). Medimos primero cuánto pesan la fuga y los duplicados en los resultados. Luego comprobamos que el modelo elegido con validación aleatoria estaba sobreajustado y que, si la selección se hace con validación temporal, sale otro modelo que predice mejor el año siguiente. Cerramos con la simulación de una política de mantenimiento mensual. La Sección~\ref{sec:metodos} describe los datos y los métodos, la Sección~\ref{sec:discusion} presenta y discute los resultados, la Sección~\ref{sec:repro} explica cómo reproducirlos y la Sección~\ref{sec:conclusiones} recoge las conclusiones.
+
+\section{Materiales y métodos}\label{sec:metodos}
+
+\subsection{Datos}
+Trabajamos con \textit{Hotel Booking Demand} (Antonio \textit{et al.}, 2019a), descargado de su versión pública en Kaggle (Mostipak, s.~f.). El conjunto reúne 119,390 reservas y 32 columnas de dos hoteles portugueses, uno de playa en el Algarve y otro urbano en Lisboa. Las llegadas van del 1 de julio de 2015 al 31 de agosto de 2017. La variable objetivo, \texttt{is\_\allowbreak{}canceled}, toma el valor 1 cuando la reserva se canceló y 0 cuando no. Se trata de una clasificación binaria supervisada en la que cada reserva es una observación.
+
+\subsection{Recursos computacionales y programas}
+Todo se ejecutó en un entorno en la nube con 2 núcleos de unidad central de procesamiento (CPU), 7~GB de memoria de acceso aleatorio (RAM) y sin unidad de procesamiento gráfico (GPU). Programamos en Python~3.13 dentro de cuadernos Jupyter (Kluyver \textit{et al.}, 2016). Las bibliotecas fueron pandas~3.0 (McKinney, 2010), NumPy~2.5 (Harris \textit{et al.}, 2020), SciPy~1.18 (Virtanen \textit{et al.}, 2020), scikit-learn~1.9 (Pedregosa \textit{et al.}, 2011) y Matplotlib~3.11 (Hunter, 2007). La semilla de todos los procesos aleatorios es 42. El cuaderno más pesado, el de la revisión del modelado, tarda unos 6~minutos en esta máquina.
+
+\subsection{Metodología}
+El trabajo recorre las fases de CRISP-ML(Q): comprensión del negocio y de los datos, preparación, modelado, evaluación y, al final, despliegue y monitoreo (Fig.~\ref{fig:flujo}). En la primera fase acordamos dos criterios de éxito. El área bajo la curva característica operativa del receptor (AUC-ROC, por sus siglas en inglés) debía ser de 0.85 o más. La sensibilidad para la clase ``cancelada'' tenía que llegar a 0.70.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[node distance=2.6mm, every node/.style={font=\scriptsize, align=center},
+  caja/.style={draw, rounded corners=2pt, minimum width=0.92\columnwidth, inner sep=2.5pt, fill=gray!6},
+  final/.style={caja, fill=blue!7, draw=blue!60!black}, flecha/.style={-{Stealth[length=1.6mm]}}]
+\node[caja] (d) {\textbf{Datos}: 119,390 reservas, 32 columnas (2015--2017)};
+\node[caja, below=of d] (p) {\textbf{Preparación}: sin fuga de información, sin 31,994 duplicados ni 758 registros inválidos\\$\rightarrow$ 86,638 reservas; partición estratificada 80/20};
+\node[caja, below=of p] (m) {\textbf{Modelado}: LR, RF y GB; validación cruzada aleatoria (Fase 3)\\y validación temporal dentro del entrenamiento (revisión)};
+\node[final, below=of m] (e) {\textbf{Evaluación}: entrenamiento hasta 2016 $\rightarrow$ llegadas de 2017 (principal)\\y prueba aleatoria de 17,328 reservas};
+\node[caja, below=of e] (s) {\textbf{Despliegue y monitoreo}: simulación mensual en 2017,\\reentrenamiento, recalibración del umbral y alarmas};
+\draw[flecha] (d) -- (p); \draw[flecha] (p) -- (m); \draw[flecha] (m) -- (e); \draw[flecha] (e) -- (s);
+\end{tikzpicture}
+\caption{Flujo de trabajo según las fases de CRISP-ML(Q). LR: regresión logística; RF: \textit{random forest}; GB: \textit{gradient boosting}.}
+\label{fig:flujo}
+\end{figure}
+
+\subsection{Preparación de datos}
+\textit{Fuga de información.} Eliminamos \texttt{reservation\_\allowbreak{}status} y \texttt{reservation\_\allowbreak{}status\_\allowbreak{}date}, porque contienen la respuesta. Por el mismo motivo salieron dos variables que solo se conocen después de reservar: la habitación que finalmente se asignó (\texttt{assigned\_\allowbreak{}room\_\allowbreak{}type}) y el número de cambios en la reserva (\texttt{booking\_\allowbreak{}changes}). El año de llegada tampoco entró, ya que obligaría al modelo a extrapolar a años que no ha visto.
+
+\textit{Duplicados.} Había 31,994 filas, el 26.8\,\% del total, idénticas a otra en las 32 columnas. La mayoría eran reservas canceladas del segmento de grupos. Bien podrían ser varias habitaciones de una misma reserva de grupo, pero sin un identificador de reserva no hay manera de saberlo. Decidimos quitarlas para que la misma observación no cayera a la vez en entrenamiento y en prueba, aunque antes anotamos cuántas copias tenía cada fila por si hacía falta un análisis de sensibilidad. Con ello la proporción de cancelaciones pasó de 37.0\,\% a 27.5\,\%.
+
+\textit{Faltantes e inválidos.} Que la agencia o la empresa estén vacías quiere decir que no hubo intermediario. Esos nulos se trataron como una categoría propia, con un indicador binario al lado. Los nulos de país se marcaron como ``desconocido'' y los 4 del número de niños se rellenaron con 0. Quitamos 758 registros imposibles: tarifa negativa, ningún huésped o ninguna noche.
+
+\textit{Transformaciones.} Añadimos variables derivadas como el total de noches y de huéspedes, el día de la semana de llegada y el mes codificado con seno y coseno. Las numéricas se recortaron en su percentil 99.9, las de cola larga pasaron por $\log(1+x)$ y después se estandarizaron todas. Para las categóricas usamos variables indicadoras (\textit{one-hot}), juntando como ``infrecuentes'' las categorías con menos del 1\,\% de los datos. Ninguna de estas transformaciones ve los datos de prueba: todas las que estiman parámetros van dentro de un \texttt{Pipeline} de scikit-learn junto con el modelo y se ajustan solo con el entrenamiento. Al terminar quedaban 86,638 reservas. Las repartimos de forma estratificada en 69,310 para entrenar y 17,328 para probar, con un 27.7\,\% de canceladas en cada parte. El modelo final usa 31 variables, las 32 de esta fase menos la semana del año (Sección~\ref{sec:sobreajuste}).
+
+\subsection{Modelos}
+Comparamos tres algoritmos. La regresión logística (LR) es el modelo lineal de referencia. El \textit{random forest} (RF) promedia cientos de árboles de decisión, y cada árbol se entrena con una muestra aleatoria de filas y de variables (Breiman, 2001). El \textit{gradient boosting} (GB) basado en histogramas añade árboles uno a uno, de forma que cada nuevo árbol corrige lo que fallaban los anteriores (Friedman, 2001; Ke \textit{et al.}, 2017). Probamos además ensembles de dos o tres de ellos que promedian las probabilidades (\textit{soft voting}) sin pesos aprendidos (Dietterich, 2000).
+
+\subsection{Selección de modelos}
+En la fase de modelado original ajustamos los hiperparámetros con búsqueda aleatoria (Bergstra y Bengio, 2012) y validación cruzada estratificada de 3 y 5 pliegues sobre el entrenamiento. Salió ganador un RF de 399 árboles, con profundidad máxima 35 y hojas de 2 reservas como mínimo.
+
+Al predecir un año posterior, ese RF rendía bastante peor. Revisamos entonces el modelado con una \textit{validación temporal} dentro del entrenamiento. Los modelos aprendían con las llegadas de julio de 2015 a junio de 2016 (25,939 reservas, 22.3\,\% canceladas) y se validaban con las de julio a diciembre de 2016 (18,157 reservas, 29.4\,\%). Durante la revisión no usamos ni la prueba aleatoria ni 2017.
+
+Con este esquema calculamos la diferencia entre el AUC en los datos de ajuste y el AUC en el semestre siguiente. Esa brecha es un indicador de sobreajuste (Hastie \textit{et al.}, 2009). También dibujamos una curva de complejidad del RF, repetimos la búsqueda aleatoria en espacios más regularizados, probamos a quitar variables y combinamos modelos. Elegimos por AUC en la validación temporal. Cuando dos candidatos se separaban menos de 0.003, preferíamos el más simple.
+
+\subsection{Umbral de decisión}
+Los modelos devuelven una probabilidad de cancelación, y hace falta un umbral para decidir cuándo esa probabilidad se convierte en alerta. Tomamos el umbral de mayor precisión entre los que dan una sensibilidad de 0.70 o más. Se calculó con predicciones fuera de pliegue (5 pliegues) sobre el entrenamiento de cada caso, sin mirar nunca los datos de evaluación.
+
+\subsection{Evaluación}
+Usamos dos protocolos. El principal es el \textit{cronológico}. Entrena con todas las llegadas hasta 2016 (55,109 reservas, 25.2\,\% canceladas) y evalúa con todas las de 2017 (31,529 reservas, 32.0\,\%), que es justo lo que pasaría al poner el modelo en marcha. El \textit{aleatorio} entrena con las 69,310 reservas de entrenamiento y evalúa con las 17,328 de prueba. Lo conservamos para poder comparar con las fases anteriores.
+
+El AUC-ROC indica lo bien que el modelo ordena las reservas de más a menos riesgo, sin depender del umbral. La precisión media (AP, por sus siglas en inglés) es más informativa cuando la clase positiva es la minoritaria. La puntuación de Brier mide si las probabilidades están bien calibradas (Niculescu-Mizil y Caruana, 2005). Una vez fijado el umbral, calculamos cuatro métricas más: la sensibilidad, o parte de las cancelaciones que se detectan; la especificidad, o parte de las reservas no canceladas que no reciben alerta; la precisión, o parte de las alertas que aciertan; y la puntuación F1.
+
+De todas ellas, la que más le importa al hotel es la sensibilidad. Cada cancelación que se escapa es una habitación vacía. La especificidad y la precisión, en cambio, dicen cuántas veces se molesta a un cliente que sí iba a venir. Los intervalos de confianza del 95\,\% (IC) se obtuvieron por \textit{bootstrap} con 1,000 remuestreos (Efron y Tibshirani, 1993), emparejados cuando se comparan dos modelos.
+
+\subsection{Simulación del despliegue y del mantenimiento}
+Para el despliegue simulamos 2017 mes a mes. En cada mes, el modelo solo dispone de lo ocurrido en los meses anteriores. Comparamos cuatro estrategias. En E1 no hay mantenimiento: el modelo se entrena una vez con los datos hasta 2016 y el umbral queda fijo. E2 recalibra el umbral cada mes con lo observado el mes anterior. E3 reentrena cada mes con todo el histórico disponible, sin tocar el umbral. E4 hace las dos cosas.
+
+La previsión del número de cancelaciones de cada mes es la suma de las probabilidades. Para mejorarla probamos una corrección del nivel, que desplaza todas las probabilidades en escala logit hasta que su media coincide con la proporción real del mes anterior. Como señales de monitoreo proponemos el índice de estabilidad poblacional (PSI, por sus siglas en inglés) respecto al mismo mes del año anterior (Siddiqi, 2006), la distancia entre la proporción real de cancelaciones y la probabilidad media predicha, y la sensibilidad mensual. El modelo se documentó en una ficha de modelo o \textit{model card} (Mitchell \textit{et al.}, 2019).
+
+\section{Discusión}\label{sec:discusion}
+
+\subsection{Fuga de información y duplicados}
+Si se deja \texttt{reservation\_\allowbreak{}status} entre las variables, un RF consigue un AUC de 1.000 en la prueba aleatoria. Ese modelo no predice nada, simplemente lee la respuesta. Lo de los duplicados es menos evidente. Con ellos dentro, el 34.1\,\% de las reservas de prueba tenía una copia exacta en el entrenamiento, y el AUC pasaba de 0.906 a 0.955 con el mismo modelo. Una parte de las cifras altas que circulan para este conjunto se explica así. Por la misma razón, las exactitudes de Antonio \textit{et al.} (2017a) y de Putro \textit{et al.} (2021) no se pueden comparar sin más con las nuestras.
+
+\subsection{Sobreajuste y validación temporal}\label{sec:sobreajuste}
+La Tabla~\ref{tab:validacion} confirma que el RF original estaba sobreajustado. En los datos con los que aprende llega a un AUC de 0.996. En el semestre siguiente se queda en 0.770, una brecha de 0.226. Con árboles profundos y hojas de solo 2 reservas, el modelo memoriza combinaciones de ese período concreto que luego no vuelven a aparecer. La curva de complejidad lo muestra con claridad: cuanto más profundos son los árboles, más sube el AUC de ajuste, mientras el temporal se estanca o baja. Con hojas de 2 reservas, el mejor AUC temporal (0.834) se alcanza con profundidad 6.
+
+La búsqueda con validación temporal acabó en configuraciones mucho más regularizadas, una LR con $C = 0.248$ y un RF con un mínimo de 171 reservas por hoja. Al quitar el agente y el país, el AUC temporal medio bajaba de 0.837 a 0.789, así que esas variables sí aportan información. Al quitar la semana del año, en cambio, subía un poco. Pensamos que esa variable recogía efectos de un año en particular, y la dejamos fuera. El mejor candidato resultó ser el ensemble LR + RF, con un AUC temporal de 0.851.
+
+Los dos esquemas de validación cuentan historias opuestas (Fig.~\ref{fig:validacion}). Con partición aleatoria, el RF original es el mejor modelo (0.908). Con validación temporal, el peor. Nuestra explicación es que una partición aleatoria deja a un lado y a otro reservas casi iguales, del mismo grupo, la misma agencia y las mismas fechas, y en ese caso memorizar compensa.
+
+\begin{table}[t]
+\caption{AUC-ROC de los candidatos: en los datos de ajuste, en la validación temporal (semestre siguiente) y con validación cruzada aleatoria de 5 pliegues (CV5)}
+\label{tab:validacion}
+\centering
+\footnotesize
+\begin{tabular}{lccc}
+\toprule
+Modelo & Ajuste & Temporal & CV5 \\
+\midrule
+LR (fase original) & 0.898 & 0.838 & -- \\
+RF (fase original) & 0.996 & 0.770 & 0.908 \\
+GB (fase original) & 0.964 & 0.790 & -- \\
+LR regularizada & 0.897 & 0.839 & 0.865 \\
+RF regularizado & 0.911 & 0.840 & 0.877 \\
+GB regularizado & 0.936 & 0.832 & 0.895 \\
+\textbf{Ensemble LR + RF} & 0.912 & \textbf{0.851} & 0.879 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_validacion.pdf}
+\caption{AUC-ROC con partición aleatoria (cuadrados) y con validación temporal (círculos). La partición aleatoria premia al modelo que memoriza.}
+\label{fig:validacion}
+\end{figure}
+
+\subsection{Evaluación final}
+En la Tabla~\ref{tab:final} están las métricas de los dos protocolos. Al predecir 2017, el ensemble obtiene más AUC que el RF original (0.851 frente a 0.825; IC del 95\,\% de la diferencia emparejada, de 0.023 a 0.029) y que ese mismo RF reajustado con los datos hasta 2016 (0.845; IC de la diferencia, de 0.004 a 0.008). Donde más se nota la diferencia es en la sensibilidad, que sube de 0.495 a 0.623, aunque la precisión baja algo.
+
+¿Se cumplen los criterios de éxito? El de AUC~$\geq$~0.85 se cumple por muy poco, y el intervalo de confianza queda a ambos lados del límite. El de sensibilidad~$\geq$~0.70 no se alcanza con un umbral fijo. En la prueba aleatoria el resultado se invierte y el ensemble queda 0.031 por debajo del RF original en AUC, como cabía esperar si esa partición premia la memorización.
+
+\begin{table*}[t]
+\caption{Métricas finales del ensemble y de los modelos de referencia. Entre paréntesis, intervalos de confianza del 95\,\% por \textit{bootstrap}}
+\label{tab:final}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{llccccccc}
+\toprule
+Evaluación & Modelo & AUC-ROC & AP & Brier & Sensibilidad & Especificidad & Precisión & F1 \\
+\midrule
+\multirow{3}{*}{\shortstack[l]{Cronológica\\(2017)}} & \textbf{Ensemble LR + RF} & 0.851 (0.846, 0.855) & 0.697 & 0.154 & 0.623 (0.613, 0.632) & 0.855 (0.850, 0.859) & 0.669 (0.659, 0.679) & 0.645 \\
+ & RF (fase original) & 0.825 (0.820, 0.829) & 0.670 & 0.162 & 0.495 (0.485, 0.504) & 0.899 (0.895, 0.903) & 0.698 (0.687, 0.709) & 0.579 \\
+ & RF reajustado hasta 2016 & 0.845 (0.840, 0.849) & 0.681 & 0.154 & 0.502 (0.492, 0.512) & 0.905 (0.901, 0.909) & 0.714 (0.703, 0.724) & 0.590 \\
+\midrule
+\multirow{2}{*}{\shortstack[l]{Prueba\\aleatoria}} & \textbf{Ensemble LR + RF} & 0.877 (0.872, 0.882) & 0.728 & 0.128 & 0.690 (0.678, 0.703) & 0.858 (0.852, 0.864) & 0.650 (0.637, 0.663) & 0.670 \\
+ & RF (fase original) & 0.908 (0.904, 0.912) & 0.795 & 0.108 & 0.696 (0.685, 0.710) & 0.897 (0.892, 0.902) & 0.722 (0.710, 0.735) & 0.709 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Mes a mes (Fig.~\ref{fig:mensual}), el ensemble iguala o mejora el AUC de los demás y tiene la sensibilidad más alta en todos los meses de 2017. Aun así, en verano todos los modelos empeoran, y ninguno llega a la sensibilidad objetivo con el umbral fijo. El motivo principal es que subestiman el riesgo. Las cancelaciones pasaron del 25.2\,\% en el período de entrenamiento al 32.0\,\% en 2017, y la probabilidad media que asignó el ensemble fue del 27.0\,\%. El modelo puede ordenar bien las reservas y aun así quedarse corto de alertas, porque sus probabilidades se calibraron en una época en la que se cancelaba menos.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_mensual_2017.pdf}
+\caption{AUC-ROC y sensibilidad mensual en 2017 de los modelos entrenados con datos hasta 2016, con umbral fijo. Las líneas punteadas son los criterios de éxito.}
+\label{fig:mensual}
+\end{figure}
+
+¿Dónde se equivoca más? En las reservas de última hora. Cuando se reserva con 0 a 7 días de antelación, el modelo solo detecta el 10\,\% de las cancelaciones; con más de un año de antelación, el 92\,\%. Quien reserva para la semana que viene deja muy pocas pistas de que vaya a cambiar de planes.
+
+\subsection{Despliegue y mantenimiento}
+La Tabla~\ref{tab:mantenimiento} y la Fig.~\ref{fig:mantenimiento} recogen la simulación. Sin mantenimiento (E1), la sensibilidad media es de 0.618 y no hay un solo mes que llegue a 0.70. Recalibrar el umbral cada mes (E2) es lo que más ayuda. Reentrenar (E3) mejora algo la capacidad de ordenar. Haciendo las dos cosas (E4) se llega a la sensibilidad media más alta, 0.724, con 6 de los 8 meses por encima del objetivo, aunque a costa de más alertas y algo menos de precisión.
+
+Algo parecido ocurre con la previsión del número de cancelaciones. El error absoluto medio es del 15.2\,\% sin mantenimiento, baja al 11.5\,\% al reentrenar y se queda en el 7.0\,\% si además se corrige el nivel de las probabilidades. En la simulación, las alarmas de deriva (PSI~$>$~0.2) y de calibración se encendieron justo en los meses en que caía la sensibilidad, así que habrían servido de aviso.
+
+\begin{table}[t]
+\caption{Simulación de estrategias de mantenimiento en 2017 (medias mensuales, enero a agosto)}
+\label{tab:mantenimiento}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcccc}
+\toprule
+Estrategia & AUC & Sensib. & Meses $\geq$0.70 & Precisión \\
+\midrule
+E1. Sin mantenimiento & 0.850 & 0.618 & 0 de 8 & 0.668 \\
+E2. Recalibrar umbral & 0.850 & 0.706 & 5 de 8 & 0.634 \\
+E3. Reentrenar & 0.855 & 0.674 & 2 de 8 & 0.656 \\
+E4. Reentrenar y recalibrar & 0.855 & 0.724 & 6 de 8 & 0.630 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_mantenimiento.pdf}
+\caption{Sensibilidad mensual en 2017 según la estrategia de mantenimiento. La línea punteada es el objetivo de 0.70.}
+\label{fig:mantenimiento}
+\end{figure}
+
+En la práctica, el modelo serviría de apoyo a quien decide, nunca para decidir solo. Cada noche puntuaría las reservas nuevas y estimaría cuántas cancelaciones habrá por fecha, lo que ayuda a planificar la sobreventa. También generaría una lista de reservas de riesgo alto con las que tomar medidas suaves, como enviar un recordatorio, siempre con una persona revisando. Hay que tener cuidado con el país del cliente, que es una de las variables con más peso: las predicciones no deberían usarse para penalizar a nadie. En la simulación, el porcentaje de alertas de cada país siguió de cerca su tasa real de cancelación. En Portugal hubo un 42.8\,\% de alertas y un 38.1\,\% de cancelaciones; en el Reino Unido, un 25.7\,\% y un 25.5\,\%.
+
+\subsection{Limitaciones}
+Los datos son de dos hoteles portugueses y no pasan de 2017. No sabemos si los resultados se mantendrían en otros mercados o después de la pandemia. La prueba aleatoria y el año 2017 ya se habían mirado en fases anteriores, aunque el modelo final se eligió sin ellos. Como 2017 acaba en agosto, la estacionalidad y la deriva no se pueden separar del todo. La simulación usa la fecha de llegada para situar cada predicción, cuando en realidad una reserva se puntuaría al crearse. Por último, a raíz de la revisión del trabajo comprobamos la posible fuga por el país del cliente. Los autores del conjunto indican que el país se rellenaba con Portugal por defecto y se corregía en el check-in (Antonio \textit{et al.}, 2017b; 2019b), y en nuestros datos casi todas las reservas de grupos canceladas figuran como portuguesas (96.7\,\%, frente al 25.4\,\% de las que llegaron). Las plazas de estacionamiento muestran algo parecido: ninguna de las 7,290 reservas con plaza se canceló. Las cifras de este artículo incluyen ambas variables, así que su AUC debe leerse como una cota superior: sin ellas, el mismo ensemble obtiene en 2017 un AUC de 0.790 (con una sensibilidad de 0.723 usando su propio umbral). El análisis está en el cuaderno 07 del repositorio.
+
+\section{Reproducibilidad}\label{sec:repro}
+El repositorio \url{https://github.com/AlvaroSalto/prediccion-cancelaciones-hoteleras} contiene todo lo necesario para repetir el trabajo. Incluye los cuadernos de cada fase, un módulo con las funciones de preparación de datos y la definición de los modelos, y un \textit{script} que vuelve a generar las tablas y figuras de este artículo a partir del archivo original. Las versiones de las bibliotecas están fijadas en \texttt{requirements.txt} y la semilla es siempre 42. Los datos no se incluyen; se descargan de su fuente pública en Kaggle (Mostipak, s.~f.).
+
+\section{Conclusiones}\label{sec:conclusiones}
+Un modelo de cancelaciones puede salir muy bien parado de una evaluación aleatoria y, aun así, fallar cuando tiene que predecir el futuro. A nosotros nos pasó con el RF de la fase de modelado. Tras quitar la fuga de información y los duplicados y elegir con validación temporal, nos quedamos con un ensemble sencillo de una regresión logística y un \textit{random forest} regularizado. Predice 2017 mejor que el modelo original (AUC de 0.851 frente a 0.825) y detecta bastantes más cancelaciones (sensibilidad de 0.623 frente a 0.495).
+
+Con un modelo fijo no se alcanza el objetivo de sensibilidad, porque los datos cambian. Reentrenarlo y recalibrar el umbral cada mes sí lo consigue en promedio (0.724), y además reduce a la mitad el error al prever cuántas reservas se cancelarán. Para este problema, cómo se valida y cómo se mantiene el modelo importa más que lo complejo que sea.
+
+\section*{Referencias}
+{\small
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\everypar{\hangindent=1.5em\hangafter=1}
+
+Antonio, N., de Almeida, A. y Nunes, L. (2017a). Predicting hotel booking cancellation to decrease uncertainty and increase revenue. \textit{Tourism \& Management Studies}, 13(2), 25--39.
+
+Antonio, N., de Almeida, A. y Nunes, L. (2017b). Predicting hotel bookings cancellation with a machine learning classification model. En \textit{16th IEEE International Conference on Machine Learning and Applications (ICMLA)} (pp. 1049--1054). IEEE.
+
+Antonio, N., de Almeida, A. y Nunes, L. (2019a). Hotel booking demand datasets. \textit{Data in Brief}, 22, 41--49.
+
+Antonio, N., de Almeida, A. y Nunes, L. (2019b). An automated machine learning based decision support system to predict hotel booking cancellations. \textit{Data Science Journal}, 18(1), art. 32.
+
+Bergstra, J. y Bengio, Y. (2012). Random search for hyper-parameter optimization. \textit{Journal of Machine Learning Research}, 13, 281--305.
+
+Breiman, L. (2001). Random forests. \textit{Machine Learning}, 45(1), 5--32.
+
+Dietterich, T. G. (2000). Ensemble methods in machine learning. En \textit{Multiple Classifier Systems} (LNCS, vol. 1857, pp. 1--15). Springer.
+
+Efron, B. y Tibshirani, R. J. (1993). \textit{An Introduction to the Bootstrap}. Chapman \& Hall.
+
+Friedman, J. H. (2001). Greedy function approximation: A gradient boosting machine. \textit{The Annals of Statistics}, 29(5), 1189--1232.
+
+Gama, J., \v{Z}liobait\.{e}, I., Bifet, A., Pechenizkiy, M. y Bouchachia, A. (2014). A survey on concept drift adaptation. \textit{ACM Computing Surveys}, 46(4), art. 44.
+
+Harris, C. R. \textit{et al.} (2020). Array programming with NumPy. \textit{Nature}, 585, 357--362.
+
+Hastie, T., Tibshirani, R. y Friedman, J. (2009). \textit{The Elements of Statistical Learning} (2.\textsuperscript{a} ed.). Springer.
+
+Hunter, J. D. (2007). Matplotlib: A 2D graphics environment. \textit{Computing in Science \& Engineering}, 9(3), 90--95.
+
+Kaufman, S., Rosset, S., Perlich, C. y Stitelman, O. (2012). Leakage in data mining: Formulation, detection, and avoidance. \textit{ACM Transactions on Knowledge Discovery from Data}, 6(4), art. 15.
+
+Ke, G. \textit{et al.} (2017). LightGBM: A highly efficient gradient boosting decision tree. En \textit{Advances in Neural Information Processing Systems 30} (pp. 3146--3154).
+
+Kluyver, T. \textit{et al.} (2016). Jupyter Notebooks: A publishing format for reproducible computational workflows. En \textit{Positioning and Power in Academic Publishing: Players, Agents and Agendas} (pp. 87--90). IOS Press.
+
+McKinney, W. (2010). Data structures for statistical computing in Python. En \textit{Proceedings of the 9th Python in Science Conference} (pp. 56--61).
+
+Mitchell, M. \textit{et al.} (2019). Model cards for model reporting. En \textit{Proceedings of the Conference on Fairness, Accountability, and Transparency} (pp. 220--229).
+
+Mostipak, J. (s.~f.). \textit{Hotel booking demand} (conjunto de datos). Kaggle. \url{https://www.kaggle.com/datasets/jessemostipak/hotel-booking-demand}
+
+Niculescu-Mizil, A. y Caruana, R. (2005). Predicting good probabilities with supervised learning. En \textit{Proceedings of the 22nd International Conference on Machine Learning} (pp. 625--632).
+
+Pedregosa, F. \textit{et al.} (2011). Scikit-learn: Machine learning in Python. \textit{Journal of Machine Learning Research}, 12, 2825--2830.
+
+Putro, N. A. S. \textit{et al.} (2021). Prediction of hotel booking cancellation using deep neural network and logistic regression algorithm. \textit{Jurnal Techno Nusa Mandiri}, 18(1).
+
+Siddiqi, N. (2006). \textit{Credit Risk Scorecards: Developing and Implementing Intelligent Credit Scoring}. Wiley.
+
+Studer, S. \textit{et al.} (2021). Towards CRISP-ML(Q): A machine learning process model with quality assurance methodology. \textit{Machine Learning and Knowledge Extraction}, 3(2), 392--413.
+
+Virtanen, P. \textit{et al.} (2020). SciPy 1.0: Fundamental algorithms for scientific computing in Python. \textit{Nature Methods}, 17, 261--272.
+
+}
+
+\end{document}

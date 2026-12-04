@@ -1,0 +1,9 @@
+datos/*.csv
+cuadernos/datos_procesados/
+cuadernos/modelos/
+__pycache__/
+.ipynb_checkpoints/
+articulo/*.aux
+articulo/*.log
+articulo/*.out
+resultados/log.txt

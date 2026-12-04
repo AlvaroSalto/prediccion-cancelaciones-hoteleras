@@ -1,0 +1,109 @@
+{
+ "pais_original": {
+  "n": 119390,
+  "tasa_cancel_PRT": 0.5663511010495987,
+  "tasa_cancel_resto": 0.23594632768361581,
+  "PRT_entre_canceladas": 0.6222639290882779,
+  "PRT_entre_no_canceladas": 0.2803262113189474
+ },
+ "pais_preparado": {
+  "n": 86638,
+  "tasa_cancel_PRT": 0.36368374032162,
+  "tasa_cancel_resto": 0.23782915648944358,
+  "PRT_entre_canceladas": 0.4073209372133745,
+  "PRT_entre_no_canceladas": 0.2728404520206857
+ },
+ "PRT_por_segmento": {
+  "Aviation": {
+   "no_canceladas": 0.33707865168539325,
+   "canceladas": 0.7954545454545454,
+   "n": 222
+  },
+  "Complementary": {
+   "no_canceladas": 0.8864774624373957,
+   "canceladas": 0.9879518072289156,
+   "n": 682
+  },
+  "Corporate": {
+   "no_canceladas": 0.7439692982456141,
+   "canceladas": 0.9487179487179487,
+   "n": 4155
+  },
+  "Direct": {
+   "no_canceladas": 0.43623349127936284,
+   "canceladas": 0.6105020196191575,
+   "n": 11652
+  },
+  "Groups": {
+   "no_canceladas": 0.25365168539325844,
+   "canceladas": 0.9669421487603306,
+   "n": 4891
+  },
+  "Offline TA/TO": {
+   "no_canceladas": 0.21525699136235354,
+   "canceladas": 0.9761673151750972,
+   "n": 13749
+  },
+  "Online TA": {
+   "no_canceladas": 0.18278626531538344,
+   "canceladas": 0.26428963247394405,
+   "n": 51285
+  }
+ },
+ "PRT_por_anio": {
+  "2015": {
+   "no_canceladas": 0.3829501915708812,
+   "canceladas": 0.9581791265729089
+  },
+  "2016": {
+   "no_canceladas": 0.27305505928211793,
+   "canceladas": 0.3838311572169558
+  },
+  "2017": {
+   "no_canceladas": 0.2188827180659915,
+   "canceladas": 0.2859829736685805
+  }
+ },
+ "estacionamiento": {
+  "reservas_con_plaza": 7290,
+  "tasa_cancel_con_plaza": 0.0,
+  "tasa_cancel_sin_plaza": 0.3022886525180219
+ },
+ "peticiones_especiales": {
+  "0": 0.3349603978633266,
+  "1": 0.22538536314400778,
+  "2": 0.21415793508816763,
+  "3": 0.16222305670296658
+ },
+ "validacion_temporal": {
+  "Con país y estacionamiento (31 variables)": {
+   "AUC_ajuste": 0.9116027003656029,
+   "AUC_temporal": 0.8505461387651684
+  },
+  "Sin país": {
+   "AUC_ajuste": 0.846141484435387,
+   "AUC_temporal": 0.8152813037760409
+  },
+  "Sin estacionamiento": {
+   "AUC_ajuste": 0.8973288927852023,
+   "AUC_temporal": 0.8272763333242718
+  },
+  "Sin las dos (29 variables)": {
+   "AUC_ajuste": 0.8232599320172345,
+   "AUC_temporal": 0.7885177419463276
+  }
+ },
+ "cronologica_2017": {
+  "Con país y estacionamiento (31 variables)": {
+   "AUC": 0.8505273951067109,
+   "Sensibilidad": 0.6228469609978222,
+   "Umbral": 0.349070705585059
+  },
+  "Sin las dos (29 variables)": {
+   "AUC": 0.7901469301175796,
+   "Sensibilidad": 0.7227281726390814,
+   "Umbral": 0.269079663974406
+  }
+ },
+ "tiempo_min": 1.2441773374875387
+}
